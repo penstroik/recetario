@@ -7,7 +7,27 @@
     APP_DATA: 'menu_byok_data_v1'
   };
 
+  const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
   const DEFAULT_PANTRY = 'aceite, sal, pimienta, ajo, cebolla, orégano, comino, limón';
+
+  const QUICK_INGREDIENTS = [
+    'Pechuga de pollo',
+    'Huevos',
+    'Carne molida',
+    'Atún en lata',
+    'Salmón',
+    'Lentejas',
+    'Porotos',
+    'Arroz',
+    'Papas',
+    'Fideos',
+    'Zapallo italiano',
+    'Tomate',
+    'Zanahoria',
+    'Brócoli',
+    'Espinaca',
+    'Lechuga'
+  ];
 
   const DEFAULT_DATA = {
     inventory: [],
@@ -19,50 +39,81 @@
       notes: ''
     },
     lastMenu: null,
+    lastUsage: null,
     checkedShopping: {}
   };
 
-  // Referencias DOM
   const els = {
-    keyStatus: document.getElementById('key-status'),
+    keyStatusDot: document.getElementById('key-status-dot'),
     btnOpenSettings: document.getElementById('btn-open-settings'),
     settingsModal: document.getElementById('settings-modal'),
     btnCloseSettings: document.getElementById('btn-close-settings'),
     inputApiKey: document.getElementById('input-api-key'),
-    selectModel: document.getElementById('select-model'),
+    inputModel: document.getElementById('input-model'),
     btnSaveKey: document.getElementById('btn-save-key'),
     btnDeleteKey: document.getElementById('btn-delete-key'),
     settingsFeedback: document.getElementById('settings-feedback'),
 
+    tabBtns: document.querySelectorAll('.tab-btn'),
+    tabPanels: {
+      despensa: document.getElementById('panel-despensa'),
+      menu: document.getElementById('panel-menu'),
+      compras: document.getElementById('panel-compras')
+    },
+    badgeInventory: document.getElementById('badge-inventory'),
+    badgeShopping: document.getElementById('badge-shopping'),
+
     formIngredient: document.getElementById('form-ingredient'),
     inputIngredient: document.getElementById('input-ingredient'),
     inventoryTags: document.getElementById('inventory-tags'),
+    quickChips: document.getElementById('quick-chips'),
     btnClearInventory: document.getElementById('btn-clear-inventory'),
     inputPantry: document.getElementById('input-pantry'),
 
-    selectDays: document.getElementById('select-days'),
-    selectMeals: document.getElementById('select-meals'),
+    daysBtns: document.querySelectorAll('.seg-btn[data-days]'),
+    mealsBtns: document.querySelectorAll('.seg-btn[data-meals]'),
     checkBatch: document.getElementById('check-batch'),
     inputNotes: document.getElementById('input-notes'),
 
     btnGenerate: document.getElementById('btn-generate'),
+    generateSpinner: document.getElementById('generate-spinner'),
+    generateLabel: document.getElementById('generate-label'),
     statusMessage: document.getElementById('status-message'),
+
+    menuEmpty: document.getElementById('menu-empty'),
+    menuContent: document.getElementById('menu-content'),
+    btnGoDespensa: document.getElementById('btn-go-despensa'),
+    balanceSummary: document.getElementById('balance-summary'),
+    dayFilters: document.getElementById('day-filters'),
+    menuContainer: document.getElementById('menu-container'),
+    tokenUsage: document.getElementById('token-usage'),
+    btnRegenerate: document.getElementById('btn-regenerate'),
+
+    shoppingEmpty: document.getElementById('shopping-empty'),
+    shoppingContent: document.getElementById('shopping-content'),
+    shoppingProgressText: document.getElementById('shopping-progress-text'),
+    shoppingProgressFill: document.getElementById('shopping-progress-fill'),
+    btnCopyShopping: document.getElementById('btn-copy-shopping'),
+    btnResetShopping: document.getElementById('btn-reset-shopping'),
+    shoppingContainer: document.getElementById('shopping-list-container'),
+
     btnExportJson: document.getElementById('btn-export-json'),
     btnImportJson: document.getElementById('btn-import-json'),
-    inputImportFile: document.getElementById('input-import-file'),
-
-    resultsSection: document.getElementById('results-section'),
-    balanceSummary: document.getElementById('balance-summary'),
-    menuContainer: document.getElementById('menu-container'),
-    shoppingContainer: document.getElementById('shopping-list-container'),
-    btnCopyShopping: document.getElementById('btn-copy-shopping')
+    inputImportFile: document.getElementById('input-import-file')
   };
 
   let state = loadState();
+  let selectedDayFilter = 'ALL';
 
-  // --- Persistencia ---
+  // --- Persistencia y migración automática de modelo ---
 
   function loadState() {
+    // Migrar modelo retirado automáticamente si existía en localStorage
+    const savedModel = localStorage.getItem(STORAGE_KEYS.MODEL);
+    if (savedModel === 'gemini-2.5-flash') {
+      localStorage.setItem(STORAGE_KEYS.MODEL, DEFAULT_MODEL);
+    }
+
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.APP_DATA);
       if (!raw) return structuredClone(DEFAULT_DATA);
@@ -87,80 +138,165 @@
   }
 
   function getModel() {
-  return localStorage.getItem(STORAGE_KEYS.MODEL) || 'gemini-3.5-flash-lite';
+    return (localStorage.getItem(STORAGE_KEYS.MODEL) || DEFAULT_MODEL).trim();
   }
 
+  // --- Navegación por pestañas ---
 
-  // --- Estado de API Key ---
+  function switchTab(tabName) {
+    els.tabBtns.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === tabName);
+    });
+    Object.entries(els.tabPanels).forEach(([key, panel]) => {
+      panel.classList.toggle('active', key === tabName);
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
-  function updateKeyBadge() {
+  // --- Actualización de estado visual ---
+
+  function updateKeyIndicator() {
     const hasKey = Boolean(getApiKey());
-    els.keyStatus.textContent = hasKey ? 'API Key guardada' : 'Sin API Key';
-    els.keyStatus.className = hasKey ? 'badge badge-ok' : 'badge badge-warn';
+    els.keyStatusDot.className = hasKey ? 'status-dot dot-ok' : 'status-dot dot-warn';
+    els.keyStatusDot.title = hasKey ? 'API Key guardada' : 'Sin API Key configurada';
   }
 
-  // --- Renderizado seguro (sin innerHTML) ---
+  function hasIngredient(name) {
+    return state.inventory.some((x) => x.toLowerCase() === name.toLowerCase());
+  }
+
+  function toggleIngredient(name) {
+    const idx = state.inventory.findIndex((x) => x.toLowerCase() === name.toLowerCase());
+    if (idx >= 0) {
+      state.inventory.splice(idx, 1);
+    } else {
+      state.inventory.push(name);
+    }
+    saveState();
+    renderInventory();
+  }
 
   function renderInventory() {
+    els.badgeInventory.textContent = String(state.inventory.length);
     els.inventoryTags.replaceChildren();
 
     if (state.inventory.length === 0) {
       const empty = document.createElement('span');
       empty.className = 'hint';
-      empty.textContent = 'Agrega los ingredientes que tienes en casa para comenzar.';
+      empty.textContent = 'Tu lista está vacía. Agrega ingredientes arriba o toca las sugerencias.';
       els.inventoryTags.appendChild(empty);
-      return;
+    } else {
+      state.inventory.forEach((item, index) => {
+        const tag = document.createElement('span');
+        tag.className = 'tag';
+
+        const text = document.createElement('span');
+        text.textContent = item;
+
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.setAttribute('aria-label', `Quitar ${item}`);
+        removeBtn.textContent = '×';
+        removeBtn.addEventListener('click', () => {
+          state.inventory.splice(index, 1);
+          saveState();
+          renderInventory();
+        });
+
+        tag.append(text, removeBtn);
+        els.inventoryTags.appendChild(tag);
+      });
     }
 
-    state.inventory.forEach((item, index) => {
-      const tag = document.createElement('span');
-      tag.className = 'tag';
+    renderQuickChips();
+  }
 
-      const text = document.createElement('span');
-      text.textContent = item;
-
-      const removeBtn = document.createElement('button');
-      removeBtn.type = 'button';
-      removeBtn.setAttribute('aria-label', `Eliminar ${item}`);
-      removeBtn.textContent = '×';
-      removeBtn.addEventListener('click', () => {
-        state.inventory.splice(index, 1);
-        saveState();
-        renderInventory();
-      });
-
-      tag.append(text, removeBtn);
-      els.inventoryTags.appendChild(tag);
+  function renderQuickChips() {
+    els.quickChips.replaceChildren();
+    QUICK_INGREDIENTS.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `quick-chip${hasIngredient(item) ? ' selected' : ''}`;
+      btn.textContent = hasIngredient(item) ? `✓ ${item}` : `+ ${item}`;
+      btn.addEventListener('click', () => toggleIngredient(item));
+      els.quickChips.appendChild(btn);
     });
   }
 
-  function renderResults() {
+  function syncPreferencesUI() {
+    els.inputPantry.value = state.pantry;
+    els.checkBatch.checked = state.preferences.batch;
+    els.inputNotes.value = state.preferences.notes;
+
+    els.daysBtns.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.days === String(state.preferences.days));
+    });
+
+    els.mealsBtns.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.meals === state.preferences.meals);
+    });
+  }
+
+  // --- Renderizado de Menú ---
+
+  function renderMenu() {
     if (!state.lastMenu) {
-      els.resultsSection.classList.add('hidden');
+      els.menuEmpty.classList.remove('hidden');
+      els.menuContent.classList.add('hidden');
       return;
     }
 
     const menu = state.lastMenu;
-    els.resultsSection.classList.remove('hidden');
+    const days = menu.dias || [];
+
+    els.menuEmpty.classList.add('hidden');
+    els.menuContent.classList.remove('hidden');
     els.balanceSummary.textContent = menu.resumen_equilibrio || '';
 
-    // Renderizar menú por día
-    els.menuContainer.replaceChildren();
-    (menu.dias || []).forEach((diaObj) => {
-      const dayBlock = document.createElement('article');
-      dayBlock.className = 'day-block';
+    // Filtros por día
+    els.dayFilters.replaceChildren();
+    const filterOptions = [{ key: 'ALL', label: 'Todos' }, ...days.map((d) => ({ key: d.dia, label: d.dia }))];
 
-      const dayTitle = document.createElement('h3');
-      dayTitle.className = 'day-title';
-      dayTitle.textContent = diaObj.dia;
-      dayBlock.appendChild(dayTitle);
+    if (selectedDayFilter !== 'ALL' && !days.some((d) => d.dia === selectedDayFilter)) {
+      selectedDayFilter = 'ALL';
+    }
+
+    filterOptions.forEach((opt) => {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = `filter-pill${selectedDayFilter === opt.key ? ' active' : ''}`;
+      pill.textContent = opt.label;
+      pill.addEventListener('click', () => {
+        selectedDayFilter = opt.key;
+        renderMenu();
+      });
+      els.dayFilters.appendChild(pill);
+    });
+
+    // Tarjetas de días y comidas
+    els.menuContainer.replaceChildren();
+    const visibleDays = selectedDayFilter === 'ALL'
+      ? days
+      : days.filter((d) => d.dia === selectedDayFilter);
+
+    visibleDays.forEach((diaObj) => {
+      const dayCard = document.createElement('article');
+      dayCard.className = 'day-card';
+
+      const dayHeader = document.createElement('h3');
+      dayHeader.className = 'day-header';
+      dayHeader.textContent = diaObj.dia;
+      dayCard.appendChild(dayHeader);
+
+      const mealsWrapper = document.createElement('div');
+      mealsWrapper.className = 'meals-wrapper';
 
       (diaObj.comidas || []).forEach((comida) => {
-        const mealDiv = document.createElement('div');
-        mealDiv.className = 'meal-item';
+        const mealCard = document.createElement('div');
+        mealCard.className = 'meal-card';
 
-        const header = document.createElement('div');
-        header.className = 'meal-header';
+        const badges = document.createElement('div');
+        badges.className = 'meal-badges';
 
         const typeSpan = document.createElement('span');
         typeSpan.className = 'meal-type';
@@ -170,72 +306,152 @@
         timeSpan.className = 'meal-time';
         timeSpan.textContent = `${comida.tiempo_min} min`;
 
-        header.append(typeSpan, timeSpan);
+        badges.append(typeSpan, timeSpan);
 
-        const nameEl = document.createElement('h4');
-        nameEl.className = 'meal-name';
-        nameEl.textContent = comida.nombre;
+        const title = document.createElement('h4');
+        title.className = 'meal-title';
+        title.textContent = comida.nombre;
 
-        const balanceEl = document.createElement('p');
-        balanceEl.className = 'meal-meta';
-        balanceEl.textContent = `Balance: ${comida.balance}`;
+        const balance = document.createElement('p');
+        balance.className = 'meal-balance';
+        balance.textContent = comida.balance;
 
-        const ingEl = document.createElement('p');
-        ingEl.className = 'meal-meta';
-        ingEl.textContent = `Ingredientes: ${(comida.ingredientes_usados || []).join(', ')}`;
-
-        const prepEl = document.createElement('p');
-        prepEl.className = 'meal-meta';
-        prepEl.textContent = comida.preparacion_breve;
-
-        mealDiv.append(header, nameEl, balanceEl, ingEl, prepEl);
+        mealCard.append(badges, title, balance);
 
         if (comida.nota_batch && comida.nota_batch.trim()) {
-          const batchBadge = document.createElement('span');
-          batchBadge.className = 'meal-batch';
-          batchBadge.textContent = comida.nota_batch;
-          mealDiv.appendChild(batchBadge);
+          const batchTag = document.createElement('span');
+          batchTag.className = 'meal-batch';
+          batchTag.textContent = comida.nota_batch;
+          mealCard.appendChild(batchTag);
         }
 
-        dayBlock.appendChild(mealDiv);
+        // Detalles desplegables para mantener limpia la vista general
+        const details = document.createElement('details');
+        details.className = 'recipe-details';
+        if (selectedDayFilter !== 'ALL') details.open = true;
+
+        const summary = document.createElement('summary');
+        summary.textContent = 'Ingredientes y preparación';
+
+        const body = document.createElement('div');
+        body.className = 'recipe-body';
+
+        const ingWrap = document.createElement('div');
+        ingWrap.className = 'recipe-ing-list';
+        (comida.ingredientes_usados || []).forEach((ing) => {
+          const pill = document.createElement('span');
+          pill.className = 'recipe-ing';
+          pill.textContent = ing;
+          ingWrap.appendChild(pill);
+        });
+
+        const prep = document.createElement('p');
+        prep.className = 'recipe-prep';
+        prep.textContent = comida.preparacion_breve;
+
+        body.append(ingWrap, prep);
+        details.append(summary, body);
+        mealCard.appendChild(details);
+
+        mealsWrapper.appendChild(mealCard);
       });
 
-      els.menuContainer.appendChild(dayBlock);
+      dayCard.appendChild(mealsWrapper);
+      els.menuContainer.appendChild(dayCard);
     });
 
-    // Renderizar lista de compras
-    els.shoppingContainer.replaceChildren();
-    const list = menu.lista_compras || [];
+    // Consumo real de tokens
+    if (state.lastUsage?.totalTokenCount) {
+      const { promptTokenCount = 0, candidatesTokenCount = 0, totalTokenCount = 0 } = state.lastUsage;
+      els.tokenUsage.textContent = `Última generación: ${totalTokenCount} tokens (${promptTokenCount} entrada · ${candidatesTokenCount} salida)`;
+    } else {
+      els.tokenUsage.textContent = '';
+    }
+  }
 
-    if (list.length === 0) {
-      const empty = document.createElement('p');
-      empty.className = 'hint';
-      empty.textContent = 'Tienes todo lo necesario para este menú.';
-      els.shoppingContainer.appendChild(empty);
+  // --- Renderizado de Lista de Compras agrupada ---
+
+  function getShoppingKey(entry) {
+    return `${(entry.categoria || 'Otros').toLowerCase()}__${entry.item.toLowerCase()}`;
+  }
+
+  function renderShopping() {
+    const list = state.lastMenu?.lista_compras || [];
+
+    if (!state.lastMenu || list.length === 0) {
+      els.shoppingEmpty.classList.remove('hidden');
+      els.shoppingContent.classList.add('hidden');
+      els.badgeShopping.classList.add('hidden');
       return;
     }
 
-    list.forEach((entry, idx) => {
-      const key = `${idx}_${entry.item}`;
-      const isChecked = Boolean(state.checkedShopping[key]);
+    els.shoppingEmpty.classList.add('hidden');
+    els.shoppingContent.classList.remove('hidden');
 
-      const label = document.createElement('label');
-      label.className = `shopping-item${isChecked ? ' checked' : ''}`;
+    const total = list.length;
+    const completed = list.filter((entry) => Boolean(state.checkedShopping[getShoppingKey(entry)])).length;
+    const pending = total - completed;
 
-      const checkbox = document.createElement('input');
-      checkbox.type = 'checkbox';
-      checkbox.checked = isChecked;
-      checkbox.addEventListener('change', () => {
-        state.checkedShopping[key] = checkbox.checked;
-        label.classList.toggle('checked', checkbox.checked);
-        saveState();
+    els.badgeShopping.textContent = String(pending);
+    els.badgeShopping.classList.toggle('hidden', pending === 0);
+
+    els.shoppingProgressText.textContent = `${completed} de ${total} marcados`;
+    els.shoppingProgressFill.style.width = `${Math.round((completed / total) * 100)}%`;
+
+    // Agrupar por categoría
+    const grouped = new Map();
+    list.forEach((entry) => {
+      const cat = (entry.categoria || 'Otros').trim();
+      if (!grouped.has(cat)) grouped.set(cat, []);
+      grouped.get(cat).push(entry);
+    });
+
+    els.shoppingContainer.replaceChildren();
+    grouped.forEach((items, category) => {
+      const groupEl = document.createElement('div');
+      groupEl.className = 'shopping-group';
+
+      const heading = document.createElement('h3');
+      heading.textContent = category;
+
+      const itemsWrap = document.createElement('div');
+      itemsWrap.className = 'shopping-items';
+
+      items.forEach((entry) => {
+        const key = getShoppingKey(entry);
+        const isChecked = Boolean(state.checkedShopping[key]);
+
+        const row = document.createElement('label');
+        row.className = `shopping-row${isChecked ? ' checked' : ''}`;
+
+        const left = document.createElement('div');
+        left.className = 'shopping-left';
+
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = isChecked;
+        checkbox.addEventListener('change', () => {
+          state.checkedShopping[key] = checkbox.checked;
+          saveState();
+          renderShopping();
+        });
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'shopping-name';
+        nameSpan.textContent = entry.item;
+
+        left.append(checkbox, nameSpan);
+
+        const qtySpan = document.createElement('span');
+        qtySpan.className = 'shopping-qty';
+        qtySpan.textContent = entry.cantidad;
+
+        row.append(left, qtySpan);
+        itemsWrap.appendChild(row);
       });
 
-      const text = document.createElement('span');
-      text.textContent = `${entry.item} (${entry.cantidad}) — ${entry.categoria}`;
-
-      label.append(checkbox, text);
-      els.shoppingContainer.appendChild(label);
+      groupEl.append(heading, itemsWrap);
+      els.shoppingContainer.appendChild(groupEl);
     });
   }
 
@@ -247,6 +463,13 @@
     }
     els.statusMessage.textContent = message;
     els.statusMessage.className = isError ? 'status-box error' : 'status-box';
+  }
+
+  function setLoading(isLoading) {
+    els.btnGenerate.disabled = isLoading;
+    els.btnRegenerate.disabled = isLoading;
+    els.generateSpinner.classList.toggle('hidden', !isLoading);
+    els.generateLabel.textContent = isLoading ? 'Armando menú equilibrado...' : 'Generar menú semanal';
   }
 
   // --- Comunicación con Gemini API ---
@@ -311,13 +534,15 @@
   async function generateMenu() {
     const apiKey = getApiKey();
     if (!apiKey) {
-      setStatus('Configura tu API Key en el botón superior antes de generar el menú.', true);
+      switchTab('despensa');
+      setStatus('Configura tu API Key en Ajustes antes de generar el menú.', true);
       els.settingsModal.showModal();
       return;
     }
 
     if (state.inventory.length === 0) {
-      setStatus('Agrega al menos un ingrediente a tu inventario.', true);
+      switchTab('despensa');
+      setStatus('Agrega al menos un ingrediente a tu despensa.', true);
       return;
     }
 
@@ -329,17 +554,17 @@
       `Planifica un menú para ${state.preferences.days} días considerando: ${state.preferences.meals}.`,
       `Ingredientes disponibles en casa (prioridad máxima): ${state.inventory.join(', ')}.`,
       `Básicos de despensa ya disponibles: ${state.pantry}.`,
-      `Batch cooking / porciones dobles: ${state.preferences.batch ? 'Sí, sugiere platos que rindan para 2 días e indícalo en nota_batch' : 'No, platos distintos cada comida; deja nota_batch vacío'}.`,
+      `Batch cooking / porciones dobles: ${state.preferences.batch ? 'Sí, sugiere platos que rindan para 2 días e indícalo brevemente en nota_batch' : 'No, platos distintos cada comida; deja nota_batch vacío'}.`,
       state.preferences.notes ? `Objetivo o notas adicionales: ${state.preferences.notes}.` : '',
       'Reglas estrictas:',
       '1. Cada comida principal debe equilibrar proteína, carbohidrato complejo y vegetales.',
-      '2. Varía las fuentes de proteína a lo largo de la semana y aprovecha al máximo el inventario para evitar desperdicios.',
-      '3. En lista_compras incluye únicamente los ingredientes que faltan comprar (nunca incluyas lo que ya está en el inventario ni en básicos de despensa).',
-      '4. Responde en español natural, directo y sin adornos innecesarios.'
+      '2. Varía las fuentes de proteína durante la semana y aprovecha al máximo el inventario para evitar desperdicios.',
+      '3. En lista_compras incluye únicamente lo que falta comprar (nunca incluyas lo que ya está en el inventario ni en básicos de despensa) y usa categorías claras como Verduras, Proteínas, Abarrotes o Lácteos.',
+      '4. Responde en español natural, directo y conciso.'
     ].filter(Boolean).join('\n');
 
-    els.btnGenerate.disabled = true;
-    setStatus('Generando menú equilibrado...');
+    setLoading(true);
+    setStatus('');
 
     try {
       const response = await fetch(endpoint, {
@@ -360,46 +585,50 @@
 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
-        const msg = errData.error?.message || `Error HTTP ${response.status}`;
-        throw new Error(msg);
+        throw new Error(errData.error?.message || `Error HTTP ${response.status}`);
       }
 
       const data = await response.json();
       const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-
-      if (!rawText) {
-        throw new Error('La API devolvió una respuesta vacía.');
-      }
+      if (!rawText) throw new Error('La API devolvió una respuesta vacía.');
 
       state.lastMenu = JSON.parse(rawText);
+      state.lastUsage = data.usageMetadata || null;
       state.checkedShopping = {};
+      selectedDayFilter = 'ALL';
       saveState();
-      renderResults();
-      setStatus('');
+
+      renderMenu();
+      renderShopping();
+      switchTab('menu');
     } catch (err) {
+      switchTab('despensa');
       setStatus(`No se pudo generar el menú: ${err.message}`, true);
     } finally {
-      els.btnGenerate.disabled = false;
+      setLoading(false);
     }
   }
 
   // --- Eventos ---
+
+  els.tabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  els.btnGoDespensa.addEventListener('click', () => switchTab('despensa'));
 
   els.formIngredient.addEventListener('submit', (e) => {
     e.preventDefault();
     const raw = els.inputIngredient.value.trim();
     if (!raw) return;
 
-    // Permite ingresar varios separados por coma de una sola vez
-    const items = raw
+    raw
       .split(',')
       .map((s) => s.trim())
-      .filter(Boolean);
-
-    items.forEach((item) => {
-      const exists = state.inventory.some((x) => x.toLowerCase() === item.toLowerCase());
-      if (!exists) state.inventory.push(item);
-    });
+      .filter(Boolean)
+      .forEach((item) => {
+        if (!hasIngredient(item)) state.inventory.push(item);
+      });
 
     els.inputIngredient.value = '';
     saveState();
@@ -418,14 +647,20 @@
     saveState();
   });
 
-  els.selectDays.addEventListener('change', () => {
-    state.preferences.days = els.selectDays.value;
-    saveState();
+  els.daysBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.preferences.days = btn.dataset.days;
+      saveState();
+      syncPreferencesUI();
+    });
   });
 
-  els.selectMeals.addEventListener('change', () => {
-    state.preferences.meals = els.selectMeals.value;
-    saveState();
+  els.mealsBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.preferences.meals = btn.dataset.meals;
+      saveState();
+      syncPreferencesUI();
+    });
   });
 
   els.checkBatch.addEventListener('change', () => {
@@ -439,59 +674,67 @@
   });
 
   els.btnGenerate.addEventListener('click', generateMenu);
+  els.btnRegenerate.addEventListener('click', generateMenu);
 
-  // Modal BYOK
-  els.btnOpenSettings.addEventListener('click', () => {
-    els.inputApiKey.value = getApiKey();
-    els.selectModel.value = getModel();
-    els.settingsFeedback.textContent = '';
-    els.settingsModal.showModal();
-  });
-
-  els.btnCloseSettings.addEventListener('click', () => {
-    els.settingsModal.close();
-  });
-
-  els.btnSaveKey.addEventListener('click', () => {
-    const key = els.inputApiKey.value.trim();
-    if (!key) {
-      els.settingsFeedback.textContent = 'Ingresa una clave válida antes de guardar.';
-      return;
-    }
-    localStorage.setItem(STORAGE_KEYS.API_KEY, key);
-    localStorage.setItem(STORAGE_KEYS.MODEL, els.selectModel.value);
-    updateKeyBadge();
-    els.settingsFeedback.textContent = 'Clave guardada localmente.';
-    setTimeout(() => els.settingsModal.close(), 500);
-  });
-
-  els.btnDeleteKey.addEventListener('click', () => {
-    localStorage.removeItem(STORAGE_KEYS.API_KEY);
-    els.inputApiKey.value = '';
-    updateKeyBadge();
-    els.settingsFeedback.textContent = 'Clave eliminada de este navegador.';
-  });
-
-  // Copiar lista de compras
+  // Lista de compras
   els.btnCopyShopping.addEventListener('click', async () => {
     const list = state.lastMenu?.lista_compras || [];
-    if (list.length === 0) return;
-
-    const pending = list.filter((entry, idx) => !state.checkedShopping[`${idx}_${entry.item}`]);
+    const pending = list.filter((entry) => !state.checkedShopping[getShoppingKey(entry)]);
     const text = pending.map((e) => `- ${e.item} (${e.cantidad})`).join('\n');
 
     try {
       await navigator.clipboard.writeText(text || 'Lista completada.');
       els.btnCopyShopping.textContent = 'Copiado';
       setTimeout(() => {
-        els.btnCopyShopping.textContent = 'Copiar texto';
-      }, 1500);
+        els.btnCopyShopping.textContent = 'Copiar pendientes';
+      }, 1400);
     } catch {
       setStatus('No se pudo copiar al portapapeles.', true);
     }
   });
 
-  // Exportar / Importar respaldo (sin incluir la API Key)
+  els.btnResetShopping.addEventListener('click', () => {
+    state.checkedShopping = {};
+    saveState();
+    renderShopping();
+  });
+
+  // Modal de configuración
+  els.btnOpenSettings.addEventListener('click', () => {
+    els.inputApiKey.value = getApiKey();
+    els.inputModel.value = getModel();
+    els.settingsFeedback.textContent = '';
+    els.settingsModal.showModal();
+  });
+
+  els.btnCloseSettings.addEventListener('click', () => els.settingsModal.close());
+
+  els.settingsModal.addEventListener('click', (e) => {
+    if (e.target === els.settingsModal) els.settingsModal.close();
+  });
+
+  els.btnSaveKey.addEventListener('click', () => {
+    const key = els.inputApiKey.value.trim();
+    const model = els.inputModel.value.trim() || DEFAULT_MODEL;
+    if (!key) {
+      els.settingsFeedback.textContent = 'Ingresa una clave válida antes de guardar.';
+      return;
+    }
+    localStorage.setItem(STORAGE_KEYS.API_KEY, key);
+    localStorage.setItem(STORAGE_KEYS.MODEL, model);
+    updateKeyIndicator();
+    els.settingsFeedback.textContent = 'Configuración guardada en este navegador.';
+    setTimeout(() => els.settingsModal.close(), 450);
+  });
+
+  els.btnDeleteKey.addEventListener('click', () => {
+    localStorage.removeItem(STORAGE_KEYS.API_KEY);
+    els.inputApiKey.value = '';
+    updateKeyIndicator();
+    els.settingsFeedback.textContent = 'Clave eliminada.';
+  });
+
+  // Exportar / Importar respaldo
   els.btnExportJson.addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -502,9 +745,7 @@
     URL.revokeObjectURL(url);
   });
 
-  els.btnImportJson.addEventListener('click', () => {
-    els.inputImportFile.click();
-  });
+  els.btnImportJson.addEventListener('click', () => els.inputImportFile.click());
 
   els.inputImportFile.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
@@ -518,12 +759,13 @@
         preferences: { ...DEFAULT_DATA.preferences, ...(parsed.preferences || {}) }
       };
       saveState();
-      syncFormFromState();
+      syncPreferencesUI();
       renderInventory();
-      renderResults();
-      setStatus('Respaldo importado correctamente.');
+      renderMenu();
+      renderShopping();
+      els.settingsFeedback.textContent = 'Respaldo cargado correctamente.';
     } catch {
-      setStatus('El archivo JSON seleccionado no es válido.', true);
+      els.settingsFeedback.textContent = 'El archivo JSON no es válido.';
     } finally {
       els.inputImportFile.value = '';
     }
@@ -531,18 +773,12 @@
 
   // --- Inicialización ---
 
-  function syncFormFromState() {
-    els.inputPantry.value = state.pantry;
-    els.selectDays.value = state.preferences.days;
-    els.selectMeals.value = state.preferences.meals;
-    els.checkBatch.checked = state.preferences.batch;
-    els.inputNotes.value = state.preferences.notes;
-  }
-
-  updateKeyBadge();
-  syncFormFromState();
+  updateKeyIndicator();
+  syncPreferencesUI();
   renderInventory();
-  renderResults();
+  renderMenu();
+  renderShopping();
+
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').catch((err) => {
@@ -550,5 +786,4 @@
       });
     });
   }
-
 })();
