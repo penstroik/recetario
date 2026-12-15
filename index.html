@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Planificador de Menú Semanal</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#1f5f4a">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <h1>Planificador Semanal</h1>
+        <p class="subtitle">Menús equilibrados según tu inventario</p>
+      </div>
+      <div class="topbar-actions">
+        <span id="key-status" class="badge badge-warn">Sin API Key</span>
+        <button id="btn-open-settings" type="button" class="btn btn-secondary">Configurar API</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <div class="section-header">
+        <h2>1. Inventario disponible</h2>
+        <button id="btn-clear-inventory" type="button" class="btn-link">Vaciar lista</button>
+      </div>
+
+      <form id="form-ingredient" class="inline-form">
+        <input
+          id="input-ingredient"
+          type="text"
+          placeholder="Ej: pechuga de pollo, zapallo italiano, huevos, arroz..."
+          autocomplete="off"
+          required
+        >
+        <button type="submit" class="btn btn-secondary">Agregar</button>
+      </form>
+
+      <div id="inventory-tags" class="tag-list" aria-live="polite"></div>
+
+      <details class="pantry-details">
+        <summary>Básicos de despensa (siempre disponibles)</summary>
+        <textarea
+          id="input-pantry"
+          rows="2"
+          placeholder="Separados por coma..."
+        ></textarea>
+      </details>
+    </section>
+
+    <section class="card">
+      <h2>2. Parámetros del menú</h2>
+      <div class="grid-form">
+        <label class="field">
+          <span>Días a planificar</span>
+          <select id="select-days">
+            <option value="3">3 días</option>
+            <option value="5" selected>5 días (Lunes a Viernes)</option>
+            <option value="7">7 días (Semana completa)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Comidas por día</span>
+          <select id="select-meals">
+            <option value="solo almuerzo">Solo almuerzo</option>
+            <option value="almuerzo y cena" selected>Almuerzo y cena</option>
+          </select>
+        </label>
+
+        <label class="field field-full">
+          <span>Objetivo o restricciones (opcional)</span>
+          <input
+            id="input-notes"
+            type="text"
+            placeholder="Ej: alto en proteína, déficit calórico, usar pronto las espinacas..."
+          >
+        </label>
+
+        <label class="checkbox-field field-full">
+          <input id="check-batch" type="checkbox" checked>
+          <span>Optimizar tiempo (cocinar porciones dobles para repetir al día siguiente)</span>
+        </label>
+      </div>
+
+      <div class="action-bar">
+        <button id="btn-generate" type="button" class="btn btn-primary">Generar menú semanal</button>
+        <div class="backup-actions">
+          <button id="btn-export-json" type="button" class="btn btn-secondary">Exportar JSON</button>
+          <button id="btn-import-json" type="button" class="btn btn-secondary">Importar JSON</button>
+          <input id="input-import-file" type="file" accept="application/json" hidden>
+        </div>
+      </div>
+
+      <div id="status-message" class="status-box hidden" role="status"></div>
+    </section>
+
+    <section id="results-section" class="results hidden">
+      <div class="card summary-card">
+        <h2>Criterio de equilibrio aplicado</h2>
+        <p id="balance-summary"></p>
+      </div>
+
+      <div class="results-grid">
+        <div class="card">
+          <h2>Menú propuesto</h2>
+          <div id="menu-container" class="menu-list"></div>
+        </div>
+
+        <aside class="card shopping-card">
+          <div class="section-header">
+            <h2>Lista de compras</h2>
+            <button id="btn-copy-shopping" type="button" class="btn-link">Copiar texto</button>
+          </div>
+          <p class="hint">Solo ingredientes faltantes respecto a tu inventario y despensa.</p>
+          <div id="shopping-list-container" class="shopping-list"></div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="settings-modal" class="modal">
+    <div class="modal-header">
+      <h2>Configuración BYOK</h2>
+      <button id="btn-close-settings" type="button" class="btn-link">Cerrar</button>
+    </div>
+
+    <p class="hint">
+      Tu API Key de Google AI Studio se guarda solo en el almacenamiento local de este navegador. Nunca se envía a servidores propios ni se incluye al exportar respaldos.
+    </p>
+
+    <label class="field">
+      <span>Gemini API Key</span>
+      <input
+        id="input-api-key"
+        type="password"
+        placeholder="AIza..."
+        autocomplete="off"
+        spellcheck="false"
+      >
+    </label>
+
+    <label class="field">
+      <span>Modelo</span>
+      <select id="select-model">
+        <option value="gemini-2.5-flash" selected>gemini-2.5-flash (Recomendado)</option>
+        <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Más liviano)</option>
+      </select>
+    </label>
+
+    <div id="settings-feedback" class="feedback-text"></div>
+
+    <div class="modal-actions">
+      <button id="btn-delete-key" type="button" class="btn btn-danger">Eliminar clave</button>
+      <button id="btn-save-key" type="button" class="btn btn-primary">Guardar en este navegador</button>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
