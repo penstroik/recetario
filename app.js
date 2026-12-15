@@ -87,8 +87,9 @@
   }
 
   function getModel() {
-    return localStorage.getItem(STORAGE_KEYS.MODEL) || 'gemini-2.5-flash';
+  return localStorage.getItem(STORAGE_KEYS.MODEL) || 'gemini-3.5-flash-lite';
   }
+
 
   // --- Estado de API Key ---
 
